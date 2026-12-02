@@ -14,7 +14,7 @@ private let xctVapor = Module("XCTVapor", group: "Testing", description: "Testin
 private let vaporTesting = Module("VaporTesting", group: "Testing", description: "Modern testing framework for Vapor apps when using Swift Testing.")
 private let vaporMacros = Module("VaporMacros", description: "Macros used by Vapor.")
 
-// JWT's v4 and v5 (`main`) lines both currently depend on Vapor 4.
+// JWT 5 (`main`) depends on Vapor 4
 private let jwt = Module("JWT", description: "JWT integration for Vapor authentication.")
 private let jwtKit = Module("JWTKit", description: "JSON Web Token signing and verification framework.")
 
@@ -55,18 +55,13 @@ let packages: [APIPackage] = [
     ]),
 
     APIPackage("vapor/jwt", group: "Authentication", versions: [
-        PackageVersion("4", name: "4.x", ref: "v4", isDefault: true, dependencies: [
+        PackageVersion("5", name: "5.x", ref: "main", isDefault: true, dependencies: [
             DependencyPin("vapor/vapor", "4"),
-            DependencyPin("vapor/jwt-kit", "4"),
-        ], modules: [jwt]),
-        PackageVersion("5-beta", name: "5.0 (beta)", ref: "main", isPrerelease: true, dependencies: [
-            DependencyPin("vapor/vapor", "4"),
-            DependencyPin("vapor/jwt-kit", "5-beta"),
+            DependencyPin("vapor/jwt-kit", "5"),
         ], modules: [jwt]),
     ]),
     APIPackage("vapor/jwt-kit", group: "Authentication", versions: [
-        PackageVersion("4", name: "4.x", ref: "v4", isDefault: true, modules: [jwtKit]),
-        PackageVersion("5-beta", name: "5.0 (beta)", ref: "main", isPrerelease: true, modules: [jwtKit]),
+        PackageVersion("5", name: "5.x", ref: "main", isDefault: true, modules: [jwtKit]),
     ]),
     APIPackage("vapor/authentication", group: "Authentication", versions: [
         .single(ref: "main", modules: [Module("Authentication", description: "Authentication framework for Swift applications.")]),
