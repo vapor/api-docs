@@ -41,7 +41,15 @@ let site = KilnSite(
 struct APIDocs: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "api-docs",
-        abstract: "Build the Vapor API reference site (api.vapor.codes) from DocC archives.",
+        abstract: "Build and deploy the Vapor API reference site (api.vapor.codes).",
+        subcommands: [Build.self, Cache.self, SyncSite.self],
+        defaultSubcommand: Build.self
+    )
+}
+
+struct Build: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(
+        abstract: "Build the site from DocC archives.",
         discussion: """
         Generates any DocC archives that aren't already present (checking each \
         package out at its ref and running `swift package generate-documentation`), \

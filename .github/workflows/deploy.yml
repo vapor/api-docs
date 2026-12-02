@@ -70,8 +70,9 @@ jobs:
           role-to-assume: ${{ vars.OIDC_ROLE_ARN }}
           aws-region: ${{ vars.OIDC_ROLE_REGION }}
 
+      # The cache holds one tarball per .doccarchive; see `swift run APIDocs cache --help`.
       - name: Restore DocC archive cache
-        run: aws s3 sync "$ARCHIVE_BUCKET" ./Content/archives --no-progress
+        run: swift run APIDocs cache restore "$ARCHIVE_BUCKET"
       - name: Build site
         env:
           PACKAGE: ${{ inputs.package }}
@@ -96,19 +97,19 @@ jobs:
           aws-region: ${{ vars.OIDC_ROLE_REGION }}
 
       # Per-package runs save additively: a concurrent deploy from another repo
-      # restored an older snapshot, and a --delete sync from it would remove
-      # archives this run never rebuilt. Only whole-set runs (main push /
-      # rebuild-all) prune with --delete.
+      # restored an older snapshot, and pruning from it would remove archives
+      # this run never rebuilt. Only whole-set runs (main push / rebuild-all)
+      # prune.
       - name: Save DocC archive cache
         env:
           PACKAGE: ${{ inputs.package }}
           REBUILD_ALL: ${{ inputs.rebuild-all }}
         run: |
-          args=(--no-progress)
+          args=()
           if [ "$REBUILD_ALL" = "true" ] || [ -z "$PACKAGE" ]; then
-            args+=(--delete)
+            args+=(--prune)
           fi
-          aws s3 sync ./Content/archives "$ARCHIVE_BUCKET" "${args[@]}"
+          swift run APIDocs cache save "$ARCHIVE_BUCKET" "${args[@]}"
 
       - name: Deploy CloudFormation stack
         uses: aws-actions/aws-cloudformation-github-deploy@81e3b03d2266bcb76c4bcc37a7d71d9cb67838bb # v2.2.0
@@ -121,10 +122,13 @@ jobs:
             HostedZoneName=vapor.codes,
             AcmCertificateArn=${{ secrets.API_DOCS_CERTIFICATE_ARN }}
 
+      # Every file in a fresh build is newer than its copy in S3, so a plain
+      # `aws s3 sync` would upload the whole site. sync-site compares contents
+      # first so only the pages that actually changed are uploaded.
       - name: Deploy site to S3
         env:
           S3_BUCKET_URL: ${{ secrets.VAPOR_API_DOCS_S3_BUCKET_URL }}
-        run: aws s3 sync ./site "$S3_BUCKET_URL" --no-progress --acl public-read --delete
+        run: swift run APIDocs sync-site "$S3_BUCKET_URL"
 
       - name: Invalidate CloudFront
         env:
