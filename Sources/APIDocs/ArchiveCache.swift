@@ -51,11 +51,29 @@ struct Cache: ParsableCommand {
 
         @OptionGroup var options: Options
 
-        @Flag(help: "Also remove cached archives that no longer exist locally. Only for runs that build the whole set.")
+        @Flag(
+            help: """
+            Also remove cached archives that no longer exist locally or are no longer in the package list. \
+            Only for runs that build the whole set.
+            """
+        )
         var prune = false
 
         func run() throws {
-            try options.cache.save(prune: prune)
+            try options.cache.save(pruningTo: prune ? Self.configuredArchives : nil)
+        }
+
+        /// `<version>/<Module>.doccarchive` for every module version in the package list.
+        private static var configuredArchives: Set<String> {
+            var keys: Set<String> = []
+            for package in packages {
+                for version in package.versions {
+                    for module in version.modules {
+                        keys.insert("\(version.id)/\(module.name).doccarchive")
+                    }
+                }
+            }
+            return keys
         }
     }
 }
@@ -121,13 +139,17 @@ struct ArchiveCache {
         print("Restored \(hashes.count) archive(s) from \(remote).")
     }
 
-    func save(prune: Bool) throws {
+    /// Uploads the archives that changed. Given the set of archives that should
+    /// exist, it also removes every other one from the cache, which is how a
+    /// version that's no longer hosted leaves it (a restore would otherwise keep
+    /// bringing it back).
+    func save(pruningTo configured: Set<String>?) throws {
         try fileManager.createDirectory(at: tarballs, withIntermediateDirectories: true)
         let previousHashes = readHashes()
 
         var hashes: [String: String] = [:]
         var changed = 0
-        for key in try archiveKeys(in: archives) {
+        for key in try archiveKeys(in: archives) where configured?.contains(key) ?? true {
             let archive = archives.appendingPathComponent(key)
             let hash = try treeHash(archive)
             hashes[key] = hash
@@ -153,7 +175,7 @@ struct ArchiveCache {
         }
 
         var arguments = ["s3", "sync", tarballs.path, remote, "--no-progress"]
-        if prune {
+        if configured != nil {
             for key in try archiveKeys(in: tarballs, droppingSuffix: Self.tarballSuffix) where hashes[key] == nil {
                 print("Pruning \(key)")
                 try fileManager.removeItem(at: tarball(for: key))

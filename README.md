@@ -13,6 +13,19 @@ kiln build   # build the static site into ./site
 
 A build reuses the DocC archives already in `Content/archives` and only generates missing ones. Delete an archive (or the whole folder) to regenerate it on the next build.
 
+## Deploying
+
+CI builds and deploys the site with the `APIDocs` executable (see [`deploy.yml`](.github/workflows/deploy.yml)):
+
+```sh
+swift run APIDocs cache restore s3://<archive-bucket>   # unpack the cached DocC archives
+swift run APIDocs --rebuild vapor/jwt-kit               # build, regenerating one package
+swift run APIDocs cache save s3://<archive-bucket>      # upload the archives that changed
+swift run APIDocs sync-site s3://<site-bucket>          # upload the pages that changed
+```
+
+The `cache` and `sync-site` commands use the `aws` CLI and its credentials. `sync-site --dry-run` lists what would be uploaded and deleted without changing the bucket.
+
 ## Adding or changing a package
 
 Edit [`Sources/APIDocs/Packages.swift`](Sources/APIDocs/Packages.swift): each `APIPackage` is one repo, and each `PackageVersion` declares the modules it ships. See the [Kiln DocC docs](https://github.com/brokenhandsio/kiln) for the config API.
