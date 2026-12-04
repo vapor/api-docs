@@ -79,7 +79,7 @@ struct SyncSite: AsyncParsableCommand {
                     var unchanged = 0
                     for index in stride(from: worker, to: candidates.count, by: workers) {
                         let candidate = candidates[index]
-                        guard let contents = try? Data(contentsOf: URL(fileURLWithPath: candidate.path), options: .mappedIfSafe),
+                        guard let contents = try? Data(contentsOf: URL(filePath: candidate.path), options: .mappedIfSafe),
                               Insecure.MD5.hash(data: contents).map({ String(format: "%02x", $0) }).joined() == candidate.etag,
                               (try? FileManager.default.setAttributes(
                                   [.modificationDate: candidate.modified], ofItemAtPath: candidate.path
@@ -137,7 +137,7 @@ struct S3Location {
 
         var objects: [String: Object] = [:]
         for object in listed {
-            let etag = object.etag.trimmingCharacters(in: CharacterSet(charactersIn: "\""))
+            let etag = object.etag.trimmingPrefix("\"").trimmingSuffix("\"")
             objects[String(object.key.dropFirst(prefix.count))] = Object(
                 key: object.key, etag: etag, size: object.size, modified: object.modified
             )

@@ -28,8 +28,8 @@ struct Cache: ParsableCommand {
         var cache: ArchiveCache {
             ArchiveCache(
                 bucket: bucket,
-                archives: URL(fileURLWithPath: content).appendingPathComponent("archives"),
-                workingDirectory: URL(fileURLWithPath: cacheDirectory)
+                archives: URL(filePath: content).appending(component: "archives"),
+                workingDirectory: URL(filePath: cacheDirectory)
             )
         }
     }
@@ -98,8 +98,8 @@ struct ArchiveCache {
         self.bucket = bucket
         self.remote = bucket + "/tarballs"
         self.archives = archives
-        self.tarballs = workingDirectory.appendingPathComponent("tarballs")
-        self.hashesFile = workingDirectory.appendingPathComponent("hashes.json")
+        self.tarballs = workingDirectory.appending(component: "tarballs")
+        self.hashesFile = workingDirectory.appending(component: "hashes.json")
     }
 
     func restore() throws {
@@ -109,12 +109,10 @@ struct ArchiveCache {
 
         var hashes: [String: String] = [:]
         for key in try archiveKeys(in: tarballs, droppingSuffix: Self.tarballSuffix) {
-            let archive = archives.appendingPathComponent(key)
+            let archive = archives.appending(component: key)
             let parent = archive.deletingLastPathComponent()
             try fileManager.createDirectory(at: parent, withIntermediateDirectories: true)
-            if fileManager.fileExists(atPath: archive.path) {
-                try fileManager.removeItem(at: archive)
-            }
+            do { try fileManager.removeItem(at: archive) } catch CocoaError.fileNoSuchFile {}
             try Shell.run("tar", ["-xzf", tarball(for: key).path, "-C", parent.path])
             hashes[key] = try treeHash(archive)
         }
@@ -127,10 +125,10 @@ struct ArchiveCache {
                 "s3", "sync", bucket, archives.path, "--exclude", "tarballs/*", "--no-progress", "--only-show-errors",
             ])
         } else {
-            let cached = tarballs.appendingPathComponent(Self.linkState)
+            let cached = tarballs.appending(component: Self.linkState)
             if fileManager.fileExists(atPath: cached.path) {
-                let restored = archives.appendingPathComponent(Self.linkState)
-                if fileManager.fileExists(atPath: restored.path) { try fileManager.removeItem(at: restored) }
+                let restored = archives.appending(component: Self.linkState)
+                do { try fileManager.removeItem(at: restored) } catch CocoaError.fileNoSuchFile {}
                 try fileManager.copyItem(at: cached, to: restored)
             }
         }
@@ -150,7 +148,7 @@ struct ArchiveCache {
         var hashes: [String: String] = [:]
         var changed = 0
         for key in try archiveKeys(in: archives) where configured?.contains(key) ?? true {
-            let archive = archives.appendingPathComponent(key)
+            let archive = archives.appending(component: key)
             let hash = try treeHash(archive)
             hashes[key] = hash
 
@@ -168,8 +166,8 @@ struct ArchiveCache {
             changed += 1
         }
 
-        let linkState = archives.appendingPathComponent(Self.linkState)
-        let cachedLinkState = tarballs.appendingPathComponent(Self.linkState)
+        let linkState = archives.appending(component: Self.linkState)
+        let cachedLinkState = tarballs.appending(component: Self.linkState)
         if let current = try? Data(contentsOf: linkState), current != (try? Data(contentsOf: cachedLinkState)) {
             try current.write(to: cachedLinkState)
         }
@@ -189,14 +187,14 @@ struct ArchiveCache {
     }
 
     private func tarball(for key: String) -> URL {
-        tarballs.appendingPathComponent(key + Self.tarballSuffix)
+        tarballs.appending(component: key).appendingPathExtension(Self.tarballSuffix.drop(while { $0 == "." })
     }
 
     /// Returns `<version>/<Module>.doccarchive` for every `<version>/<Module>.doccarchive<suffix>` under `directory`.
     private func archiveKeys(in directory: URL, droppingSuffix suffix: String = "") throws -> [String] {
         var keys: [String] = []
         for version in try fileManager.contentsOfDirectory(atPath: directory.path) {
-            let versionDirectory = directory.appendingPathComponent(version)
+            let versionDirectory = directory.appending(component: version)
             guard isDirectory(versionDirectory) else { continue }
             for name in try fileManager.contentsOfDirectory(atPath: versionDirectory.path)
             where name.hasSuffix(".doccarchive" + suffix) {
@@ -210,7 +208,7 @@ struct ArchiveCache {
     private func treeHash(_ directory: URL) throws -> String {
         var hasher = SHA256()
         for path in try fileManager.subpathsOfDirectory(atPath: directory.path).sorted() {
-            let file = directory.appendingPathComponent(path)
+            let file = directory.appending(component: path)
             guard !isDirectory(file) else { continue }
             let contents = try Data(contentsOf: file, options: .mappedIfSafe)
             hasher.update(data: Data("\(path)\0\(contents.count)\0".utf8))
@@ -220,8 +218,7 @@ struct ArchiveCache {
     }
 
     private func isDirectory(_ url: URL) -> Bool {
-        var isDirectory: ObjCBool = false
-        return fileManager.fileExists(atPath: url.path, isDirectory: &isDirectory) && isDirectory.boolValue
+        (try? url.resourceValues(forKeys: [.isDirectoryKey])).isDirectory ?? false
     }
 
     private func readHashes() -> [String: String] {
