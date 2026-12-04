@@ -39,8 +39,9 @@ jobs:
         with:
           role-to-assume: ${{ vars.OIDC_ROLE_ARN }}
           aws-region: ${{ vars.OIDC_ROLE_REGION }}
+      # The cache holds one tarball per .doccarchive; see `swift run APIDocs cache --help`.
       - name: Restore DocC archive cache
-        run: aws s3 sync "$ARCHIVE_BUCKET" ./Content/archives --no-progress
+        run: swift run APIDocs cache restore "$ARCHIVE_BUCKET"
       - name: Build site
         run: swift run APIDocs
       # Re-assume: a cold-cache build can outrun the 1h assume-role session.
@@ -50,7 +51,7 @@ jobs:
           role-to-assume: ${{ vars.OIDC_ROLE_ARN }}
           aws-region: ${{ vars.OIDC_ROLE_REGION }}
       - name: Save DocC archive cache
-        run: aws s3 sync ./Content/archives "$ARCHIVE_BUCKET" --no-progress
+        run: swift run APIDocs cache save "$ARCHIVE_BUCKET"
       - name: Deploy S3 Website
         if: ${{ github.event.pull_request.head.repo.full_name == 'vapor/api-docs' && github.event.pull_request.user.login != 'dependabot[bot]' }}
         uses: brokenhandsio/s3-website-pr-action@904a6412af330dc591004ca782ec9122c4380f6f # v3.1.1
