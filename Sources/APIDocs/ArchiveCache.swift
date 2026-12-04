@@ -34,17 +34,17 @@ struct Cache: ParsableCommand {
         }
     }
 
-    struct Restore: ParsableCommand {
+    struct Restore: AsyncParsableCommand {
         static let configuration = CommandConfiguration(abstract: "Download the cached archives and unpack them.")
 
         @OptionGroup var options: Options
 
-        func run() throws {
-            try options.cache.restore()
+        func run() async throws {
+            try await options.cache.restore()
         }
     }
 
-    struct Save: ParsableCommand {
+    struct Save: AsyncParsableCommand {
         static let configuration = CommandConfiguration(
             abstract: "Upload the archives whose contents changed since the last restore or save."
         )
@@ -59,8 +59,8 @@ struct Cache: ParsableCommand {
         )
         var prune = false
 
-        func run() throws {
-            try options.cache.save(pruningTo: prune ? Self.configuredArchives : nil)
+        func run() async throws {
+            try await options.cache.save(pruningTo: prune ? Self.configuredArchives : nil)
         }
 
         /// `<version>/<Module>.doccarchive` for every module version in the package list.
@@ -102,10 +102,10 @@ struct ArchiveCache {
         self.hashesFile = workingDirectory.appending(component: "hashes.json")
     }
 
-    func restore() throws {
+    func restore() async throws {
         try fileManager.createDirectory(at: tarballs, withIntermediateDirectories: true)
         try fileManager.createDirectory(at: archives, withIntermediateDirectories: true)
-        try Shell.run("aws", ["s3", "sync", remote, tarballs.path, "--no-progress"])
+        try await runTool("aws", ["s3", "sync", remote, tarballs.path, "--no-progress"])
 
         var hashes: [String: String] = [:]
         for key in try archiveKeys(in: tarballs, droppingSuffix: Self.tarballSuffix) {
@@ -113,7 +113,7 @@ struct ArchiveCache {
             let parent = archive.deletingLastPathComponent()
             try fileManager.createDirectory(at: parent, withIntermediateDirectories: true)
             do { try fileManager.removeItem(at: archive) } catch CocoaError.fileNoSuchFile {}
-            try Shell.run("tar", ["-xzf", tarball(for: key).path, "-C", parent.path])
+            try await runTool("tar", ["-xzf", tarball(for: key).path, "-C", parent.path])
             hashes[key] = try treeHash(archive)
         }
 
@@ -121,7 +121,7 @@ struct ArchiveCache {
             // First run after moving to tarballs: fall back to the loose files the
             // cache used to hold. `save` then uploads every archive as a tarball.
             print("No tarballs in \(remote); restoring the legacy loose-file cache.")
-            try Shell.run("aws", [
+            try await runTool("aws", [
                 "s3", "sync", bucket, archives.path, "--exclude", "tarballs/*", "--no-progress", "--only-show-errors",
             ])
         } else {
@@ -141,7 +141,7 @@ struct ArchiveCache {
     /// exist, it also removes every other one from the cache, which is how a
     /// version that's no longer hosted leaves it (a restore would otherwise keep
     /// bringing it back).
-    func save(pruningTo configured: Set<String>?) throws {
+    func save(pruningTo configured: Set<String>?) async throws {
         try fileManager.createDirectory(at: tarballs, withIntermediateDirectories: true)
         let previousHashes = readHashes()
 
@@ -156,7 +156,7 @@ struct ArchiveCache {
             if fileManager.fileExists(atPath: tarball.path), previousHashes[key] == hash { continue }
 
             try fileManager.createDirectory(at: tarball.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try Shell.run(
+            try await runTool(
                 "tar",
                 ["-czf", tarball.path, "-C", archive.deletingLastPathComponent().path, archive.lastPathComponent],
                 // Stops macOS tar adding `._*` metadata entries; ignored elsewhere.
@@ -181,13 +181,13 @@ struct ArchiveCache {
             arguments.append("--delete")
         }
 
-        try Shell.run("aws", arguments)
+        try await runTool("aws", arguments)
         try writeHashes(hashes)
         print("Saved \(changed) changed archive(s); \(hashes.count - changed) unchanged.")
     }
 
     private func tarball(for key: String) -> URL {
-        tarballs.appending(component: key).appendingPathExtension(Self.tarballSuffix.drop(while { $0 == "." })
+        tarballs.appending(path: key + Self.tarballSuffix)
     }
 
     /// Returns `<version>/<Module>.doccarchive` for every `<version>/<Module>.doccarchive<suffix>` under `directory`.
@@ -218,7 +218,7 @@ struct ArchiveCache {
     }
 
     private func isDirectory(_ url: URL) -> Bool {
-        (try? url.resourceValues(forKeys: [.isDirectoryKey])).isDirectory ?? false
+        (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory ?? false
     }
 
     private func readHashes() -> [String: String] {

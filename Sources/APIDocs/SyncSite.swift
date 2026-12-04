@@ -28,7 +28,7 @@ struct SyncSite: AsyncParsableCommand {
 
     func run() async throws {
         let location = try S3Location(destination)
-        let objects = try location.listObjects()
+        let objects = try await location.listObjects()
         let files = try localFiles()
 
         // Only files with a same-sized object and a plain MD5 ETag (a single-part,
@@ -49,7 +49,7 @@ struct SyncSite: AsyncParsableCommand {
 
         var arguments = ["s3", "sync", site, destination, "--no-progress", "--acl", "public-read", "--delete"]
         if dryRun { arguments.append("--dryrun") }
-        try Shell.run("aws", arguments)
+        try await runTool("aws", arguments)
     }
 
     /// Every file under the site directory, keyed by its path relative to it.
@@ -122,13 +122,13 @@ struct S3Location {
     }
 
     /// Lists every object under the location, keyed by its path relative to the prefix.
-    func listObjects() throws -> [String: Object] {
+    func listObjects() async throws -> [String: Object] {
         var arguments = [
             "s3api", "list-objects-v2", "--bucket", bucket, "--output", "json",
             "--query", "Contents[].{key: Key, etag: ETag, size: Size, modified: LastModified}",
         ]
         if !prefix.isEmpty { arguments += ["--prefix", prefix] }
-        let output = try Shell.capture("aws", arguments)
+        let output = try await captureTool("aws", arguments)
 
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
@@ -137,7 +137,7 @@ struct S3Location {
 
         var objects: [String: Object] = [:]
         for object in listed {
-            let etag = object.etag.trimmingPrefix("\"").trimmingSuffix("\"")
+            let etag = object.etag.replacing("\"", with: "")
             objects[String(object.key.dropFirst(prefix.count))] = Object(
                 key: object.key, etag: etag, size: object.size, modified: object.modified
             )

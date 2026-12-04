@@ -1,49 +1,35 @@
 import Foundation
+import Subprocess
 
-/// Runs command-line tools (`aws`, `tar`) found on the `PATH`.
-enum Shell {
-    struct Failure: Error, CustomStringConvertible {
-        let command: String
-        let status: Int32
+/// A command-line tool exited unsuccessfully.
+struct ToolFailure: Error, CustomStringConvertible {
+    let description: String
+}
 
-        var description: String { "`\(command)` exited with status \(status)" }
-    }
+/// Runs a tool found on the `PATH` (`aws`, `tar`), passing its output straight through.
+func runTool(_ tool: String, _ arguments: [String], environment: [Environment.Key: String?] = [:]) async throws {
+    // Flush our own output first so it stays in order with the tool's.
+    fflush(nil)
+    let result = try await Subprocess.run(
+        .name(tool), arguments: Arguments(arguments), environment: .inherit.updating(environment),
+        output: .currentStandardOutput, error: .currentStandardError
+    )
+    try check(result.terminationStatus, tool, arguments)
+}
 
-    /// Runs a tool, passing its output straight through.
-    static func run(_ tool: String, _ arguments: [String], environment: [String: String] = [:]) throws {
-        _ = try launch(tool, arguments, environment: environment, capturingOutput: false)
-    }
+/// Runs a tool found on the `PATH` and returns what it wrote to standard output.
+func captureTool(_ tool: String, _ arguments: [String]) async throws -> Data {
+    // No limit: a bucket listing grows with the site, and a finite limit is allocated up front.
+    let result = try await Subprocess.run(
+        .name(tool), arguments: Arguments(arguments), output: .data(limit: .max), error: .currentStandardError
+    )
+    try check(result.terminationStatus, tool, arguments)
+    return result.standardOutput
+}
 
-    /// Runs a tool and returns what it wrote to standard output.
-    static func capture(_ tool: String, _ arguments: [String]) throws -> Data {
-        try launch(tool, arguments, environment: [:], capturingOutput: true)
-    }
-
-    private static func launch(
-        _ tool: String,
-        _ arguments: [String],
-        environment: [String: String],
-        capturingOutput: Bool
-    ) throws -> Data {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-        process.arguments = [tool] + arguments
-        if !environment.isEmpty {
-            process.environment = ProcessInfo.processInfo.environment.merging(environment) { _, new in new }
-        }
-        let pipe = capturingOutput ? Pipe() : nil
-        if let pipe { process.standardOutput = pipe }
-
-        // Flush our own output first so it stays in order with the tool's.
-        fflush(nil)
-        try process.run()
-        // Drain the pipe before waiting, or a large output would block the tool.
-        let output = pipe?.fileHandleForReading.readDataToEndOfFile() ?? Data()
-        process.waitUntilExit()
-
-        guard process.terminationStatus == 0 else {
-            throw Failure(command: ([tool] + arguments.prefix(2)).joined(separator: " "), status: process.terminationStatus)
-        }
-        return output
+/// Subprocess reports a non-zero exit as a result rather than throwing.
+private func check(_ status: TerminationStatus, _ tool: String, _ arguments: [String]) throws {
+    guard status.isSuccess else {
+        throw ToolFailure(description: "`\(([tool] + arguments.prefix(2)).joined(separator: " "))` failed: \(status)")
     }
 }
