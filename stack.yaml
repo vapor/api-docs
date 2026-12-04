@@ -35,7 +35,7 @@ Resources:
           Id: S3Origin
           CustomOriginConfig:
             OriginProtocolPolicy: 'http-only'
-        HttpVersion: 'http2'
+        HttpVersion: 'http2and3'
         Aliases: 
           - !Sub 
             - '${SubDomainName}.${HostedZoneName}'
@@ -61,6 +61,7 @@ Resources:
         PriceClass: PriceClass_All
         ViewerCertificate:
           AcmCertificateArn: !Ref 'AcmCertificateArn'
+          MinimumProtocolVersion: TLSv1.2_2025
           SslSupportMethod: sni-only
   WebsiteCloudFrontPolicy:
     Type: AWS::CloudFront::ResponseHeadersPolicy
